@@ -9,7 +9,8 @@ import {
 } from "./client";
 import type { ApiResponse } from "./client";
 import type {
-  Account, Alias, ApiKey, CommandContext, DeviceSession, DeviceToken, Filter, Flags, ListResponse,
+  Account, Alias, ApiKey, CommandContext, DeviceSession, DeviceToken, Filter, Flags,
+  ListResponse, Message,
 } from "./types";
 
 /* ------------------------------------------------------------------- output */
@@ -104,6 +105,7 @@ function copyToClipboard(text: string): string | null {
 const BOOLEAN_FLAGS = new Set([
   "json", "jsonl", "help", "version", "quiet", "q", "all", "yes", "no-copy",
   "active", "inactive", "no-browser", "local-only", "with-key", "clear-expiry",
+  "dry-run", "editor",
 ]);
 
 export function parseArgs(argv: string[]): { flags: Flags; positional: string[] } {
@@ -505,6 +507,114 @@ async function cmdWatch({ flags, positional }: CommandContext): Promise<void> {
   }
 }
 
+const splitList = (value: string | undefined): string[] =>
+  (value || "").split(",").map((s) => s.trim()).filter(Boolean);
+
+// Body comes from --text, or --body <file>, or --body - for stdin, or $EDITOR.
+async function resolveBody(flags: Flags): Promise<string> {
+  const inline = str(flags, "text");
+  if (inline) return inline;
+
+  const source = str(flags, "body");
+  if (source === "-") return readStdin();
+  if (source) {
+    try {
+      return fs.readFileSync(source, "utf8");
+    } catch {
+      throw new CliError(`Cannot read '${source}'.`, EXIT.USAGE);
+    }
+  }
+
+  if (flags["editor"]) return composeInEditor();
+
+  // Piped input with no explicit --body is unambiguous enough to just use.
+  if (!process.stdin.isTTY) return readStdin();
+
+  throw new CliError(
+    "No message body. Use --text \"...\", --body <file>, --body - to read stdin, or --editor.",
+    EXIT.USAGE
+  );
+}
+
+function composeInEditor(): string {
+  const editor = process.env.VISUAL || process.env.EDITOR || "vi";
+  const file = require("node:path").join(
+    require("node:os").tmpdir(),
+    `ghstmail-${Date.now()}.txt`
+  );
+  fs.writeFileSync(file, "", { mode: 0o600 });
+  const result = spawnSync(editor, [file], { stdio: "inherit" });
+  if (result.status !== 0) {
+    fs.rmSync(file, { force: true });
+    throw new CliError(`${editor} exited without saving.`, EXIT.USAGE);
+  }
+  const body = fs.readFileSync(file, "utf8");
+  fs.rmSync(file, { force: true });
+  if (!body.trim()) throw new CliError("Empty message, nothing sent.", EXIT.USAGE);
+  return body;
+}
+
+async function cmdSend({ flags }: CommandContext): Promise<void> {
+  const key = requireAuth(flags);
+
+  const from = str(flags, "from");
+  const to = splitList(str(flags, "to"));
+  const cc = splitList(str(flags, "cc"));
+  const subject = str(flags, "subject");
+
+  if (!from) throw new CliError("Which alias to send from? Use --from <alias|id>.", EXIT.USAGE);
+  if (to.length === 0) throw new CliError("No recipient. Use --to <address> (comma-separate for several).", EXIT.USAGE);
+  if (!subject) throw new CliError("No subject. Use --subject \"...\".", EXIT.USAGE);
+
+  const body = await resolveBody(flags);
+  // Catch an empty body here rather than letting the API reject it: piping
+  // nothing in is a local mistake, and it should read as a usage error (2)
+  // rather than a validation error from the server (6).
+  if (!body.trim()) {
+    throw new CliError("The message body is empty, nothing sent.", EXIT.USAGE);
+  }
+
+  const alias = await resolveAlias(from, flags, key);
+
+  if (flags["dry-run"]) {
+    // The only chance to inspect the message, since nothing is stored after.
+    out(`From:    ${alias.address}`);
+    out(`To:      ${to.join(", ")}`);
+    if (cc.length) out(`Cc:      ${cc.join(", ")}`);
+    out(`Subject: ${subject}`);
+    out("");
+    out(body.trimEnd());
+    note(dim("\n  dry run, nothing sent"));
+    return;
+  }
+
+  const { data } = await request<Message>("/messages", {
+    method: "POST", flags, key,
+    body: {
+      from: alias.id,
+      to,
+      ...(cc.length > 0 && { cc }),
+      subject,
+      text: body,
+    },
+  });
+  const message = data!;
+
+  if (flags["json"]) return out(JSON.stringify(message, null, 2));
+
+  out(message.id);
+  note(
+    dim(
+      `  sent from ${message.from} to ${message.to.join(", ")}  ·  ` +
+        `${message.quota.per_day.used}/${message.quota.per_day.limit} today`
+    )
+  );
+  if (message.rejected.length > 0) {
+    note(red(`  rejected: ${message.rejected.join(", ")}`));
+    process.exitCode = EXIT.ERROR;
+  }
+}
+
 async function cmdAccount({ flags }: CommandContext): Promise<void> {
   const key = requireAuth(flags);
   const { data } = await request<Account>("/account", { flags, key });
@@ -688,7 +798,7 @@ async function cmdDoctor({ flags }: CommandContext): Promise<void> {
 }
 
 const COMMAND_WORDS =
-  "new alias filter check watch account login logout whoami doctor completion version help";
+  "new alias filter check watch send account login logout whoami doctor completion version help";
 
 async function cmdCompletion({ positional }: CommandContext): Promise<void> {
   const shell = positional[0];
@@ -767,6 +877,13 @@ ${bold("Delivery")}
   ghstmail check <ref>            did mail arrive, and was it forwarded
   ghstmail watch [ref]            live counter changes  --interval 5s --jsonl
 
+${bold("Sending")}
+  ghstmail send                   send mail as one of your aliases
+    --from <ref>  --to a@b.com[,c@d.com]  --subject "..."
+    --text "..." | --body <file|-> | --editor
+    --cc  --dry-run  --json
+    ${dim("needs a key with the messages:send scope")}
+
 ${bold("Account")}
   ghstmail login                  approve in the dashboard  --with-key --no-browser
   ghstmail logout                 --local-only
@@ -788,6 +905,7 @@ const commands: Record<string, Handler | CommandGroup> = {
   filter: filterCommands,
   check: cmdCheck,
   watch: cmdWatch,
+  send: cmdSend,
   account: cmdAccount,
   login: cmdLogin,
   logout: cmdLogout,

@@ -80,6 +80,11 @@ ghstmail filter rm <domain|id>
 ghstmail check <ref>            did mail arrive, and was it forwarded
 ghstmail watch [ref]            live counter changes  --interval 5s --jsonl
 
+ghstmail send                   send mail as one of your aliases
+  --from <ref> --to a@b.com[,c@d.com] --subject "..."
+  --text "..." | --body <file|-> | --editor
+  --cc  --dry-run  --json
+
 ghstmail login                  --with-key --no-browser
 ghstmail logout                 --local-only
 ghstmail whoami
@@ -125,12 +130,44 @@ Exit codes are distinct enough to branch on:
 Every POST sends an `Idempotency-Key` automatically, so a retry after a dropped
 connection returns the original alias instead of creating a second one.
 
+## Sending
+
+```bash
+ghstmail send --from github --to someone@example.com \
+  --subject "hello" --text "sent from an alias"
+```
+
+The recipient sees the alias, never your real address, and their reply comes
+back through the alias to your real inbox. The message is DKIM-signed as
+`ghstmail.space`.
+
+Body from `--text`, `--body <file>`, `--body -` for stdin, or `--editor` to
+compose in `$EDITOR`. Use `--dry-run` to see exactly what would go on the wire:
+
+```
+$ ghstmail send --from github --to a@example.com --subject "hi" --text "hello" --dry-run
+From:    github.k7f2q@ghstmail.space
+To:      a@example.com
+Subject: hi
+
+hello
+
+  dry run, nothing sent
+```
+
+That is worth using, because nothing about a sent message is stored afterwards.
+
+Sending needs a key with the **`messages:send`** scope, which is never granted
+by default. Create one on the API keys page. Limits are 5 recipients per
+message, all on one domain, and per-hour and per-day quotas per account.
+
 ## What this cannot do
 
-There is no `inbox`, no `read`, and no way to see a subject or a sender.
-GhstMail does not store the content of your mail, which is the entire design, so
-there is nothing for a command like that to read. `check` and `watch` report
-delivery counters. The mail itself only ever lands in your real inbox.
+There is no `inbox`, no `read`, and no way to see a subject or a sender of mail
+you *received*. GhstMail does not store the content of your mail, which is the
+entire design, so there is nothing for a command like that to read. `check` and
+`watch` report delivery counters. Received mail only ever lands in your real
+inbox.
 
 `ghstmail reply` does not exist for the same reason: replying needs a stored
 message to reply to. Reply from your real inbox instead and it goes out under

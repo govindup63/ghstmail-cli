@@ -45,6 +45,23 @@ export interface ApiKey {
   created_at: string;
 }
 
+export interface Message {
+  object: "message";
+  id: string;
+  from: string;
+  to: string[];
+  cc?: string[];
+  subject: string;
+  status: "sent";
+  accepted: string[];
+  rejected: string[];
+  quota: {
+    per_hour: { used: number; limit: number };
+    per_day: { used: number; limit: number };
+  };
+  sent_at: string;
+}
+
 export interface ListResponse<T> {
   object: "list";
   data: T[];

@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.1.0
+
+- `ghstmail send` sends mail as one of your aliases, via `POST /v1/messages`.
+  The recipient sees the alias, replies come back through it, and your real
+  address is never exposed.
+
+  ```bash
+  ghstmail send --from github --to someone@example.com \
+    --subject "hello" --text "sent from an alias"
+  ```
+
+  Body from `--text`, `--body <file>`, `--body -` for stdin, or `--editor`.
+  `--dry-run` prints the envelope and headers without sending, which is the only
+  chance to inspect a message given nothing is stored afterwards.
+
+  Requires a key with the new `messages:send` scope. That scope is never granted
+  by default, so no existing key gains the ability to send.
+
 ## 1.0.0
 
 First release.
