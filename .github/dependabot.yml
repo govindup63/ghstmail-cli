@@ -9,6 +9,13 @@ updates:
     open-pull-requests-limit: 3
     commit-message:
       prefix: "chore(deps)"
+    ignore:
+      # @types/node has to track the minimum supported runtime, which
+      # package.json pins at >=20.10. Accepting a major bump here would type
+      # APIs that do not exist on Node 20 as available, and the type checker
+      # would stop protecting the floor the CI matrix tests.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   # Pinned action majors go stale silently, which is how a release pipeline
   # breaks months after anyone last looked at it.
