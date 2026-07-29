@@ -66,6 +66,20 @@ jobs:
           node bin/ghstmail.js --version
           node bin/ghstmail.js --help > /dev/null
 
+      # Deliberately before the bump. If the token is missing or expired, the
+      # publish would fail *after* a version bump had already been committed,
+      # tagged and pushed, leaving git claiming a version that is not on npm.
+      # Runs on dry runs too, so a dry run also validates the credential.
+      - name: Verify registry auth
+        run: |
+          if ! who=$(npm whoami 2>&1); then
+            echo "::error::npm auth failed. NPM_TOKEN is missing, expired, or not an Automation/bypass-2FA token. Detail: $who"
+            exit 1
+          fi
+          echo "authenticated to npm as $who"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
       - name: Bump the version and tag
         if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
         run: |
