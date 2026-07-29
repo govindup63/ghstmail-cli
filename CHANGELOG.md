@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1
+
+- README now opens with a table of everything the CLI does, so `send` and the
+  rest of the surface are visible without scrolling. Documentation only, no
+  behaviour change.
+
 ## 1.1.0
 
 - `ghstmail send` sends mail as one of your aliases, via `POST /v1/messages`.

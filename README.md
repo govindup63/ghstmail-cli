@@ -12,6 +12,37 @@ npm install -g ghstmail
 ghstmail login
 ```
 
+## Everything it does
+
+| What | Command |
+|---|---|
+| Create an alias and copy it | `ghstmail new [label]` |
+| Create one that self-destructs | `ghstmail new x --expires 24h` |
+| List your aliases | `ghstmail alias list` |
+| Read one alias | `ghstmail alias get <ref>` |
+| Rename it, or change its expiry | `ghstmail alias update <ref>` |
+| Stop delivery, keep the address | `ghstmail alias disable <ref>` |
+| Delete an alias | `ghstmail alias rm <ref>` |
+| Copy an existing address again | `ghstmail alias copy <ref>` |
+| **Send mail as an alias** | **`ghstmail send`** |
+| Block a sender by domain | `ghstmail filter add <domain>` |
+| List or remove filters | `ghstmail filter list`, `filter rm` |
+| Did mail arrive, and forward? | `ghstmail check <ref>` |
+| Watch delivery live | `ghstmail watch [ref]` |
+| Account and usage totals | `ghstmail account` |
+| Who am I, which key, which scopes | `ghstmail whoami` |
+| Log in without pasting a key | `ghstmail login` |
+| Revoke this key and sign out | `ghstmail logout` |
+| Diagnose a problem | `ghstmail doctor` |
+| Shell completions | `ghstmail completion bash\|zsh\|fish` |
+
+Every one of these is the same thing the HTTP API does, so anything here can be
+scripted against [the API](https://ghstmail.space/docs) directly.
+
+There is no command to read mail you received. GhstMail stores no email content,
+so there is nothing for one to read. See
+[What this cannot do](#what-this-cannot-do).
+
 ## The one you will actually use
 
 ```
