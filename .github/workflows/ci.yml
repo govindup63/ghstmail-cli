@@ -94,7 +94,13 @@ jobs:
             const need = ['bin/ghstmail.js', 'dist/cli.js', 'README.md', 'LICENSE'];
             const missing = need.filter(n => !names.includes(n));
             if (missing.length) { console.error('missing from tarball:', missing); process.exit(1); }
-            const leaked = names.filter(n => n.startsWith('src/') || n.endsWith('.ts'));
-            if (leaked.length) { console.error('TypeScript sources leaked into the tarball:', leaked); process.exit(1); }
+            // .d.ts files under dist/ are deliberate (declaration: true), so only
+            // real sources count as a leak: anything under src/, or a .ts that is
+            // not a declaration file.
+            const leaked = names.filter(
+              (n) => n.startsWith('src/') || (n.endsWith('.ts') && !n.endsWith('.d.ts'))
+            );
+            if (leaked.length) { console.error('sources leaked into the tarball:', leaked); process.exit(1); }
+            if (!names.some(n => n.endsWith('.d.ts'))) { console.error('no type declarations shipped'); process.exit(1); }
             console.log('tarball ok:', names.length, 'files,', p.size, 'bytes');
           "
