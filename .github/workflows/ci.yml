@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 20.10 is the floor declared in package.json, so it is tested
+        # explicitly rather than only the latest of each line.
+        node: ["20.10.0", "20.x", "22.x", "24.x"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: Offline unit checks
+        run: node dist/selftest.js
+
+      - name: CLI starts and reports its version
+        run: |
+          node bin/ghstmail.js --version
+          node bin/ghstmail.js --help > /dev/null
+
+      - name: Fails cleanly with no credentials
+        run: |
+          set +e
+          output=$(node bin/ghstmail.js whoami 2>&1)
+          code=$?
+          set -e
+          echo "$output"
+          if [ "$code" -ne 3 ]; then
+            echo "expected exit code 3 (not authenticated), got $code"
+            exit 1
+          fi
+
+  old-node:
+    name: Rejects unsupported Node with a readable message
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "18.x"
+      # No build: the point is that bin/ghstmail.js itself must parse on Node 18
+      # and print guidance rather than a stack trace.
+      - run: |
+          set +e
+          output=$(node bin/ghstmail.js --version 2>&1)
+          code=$?
+          set -e
+          echo "$output"
+          echo "$output" | grep -q "needs Node 20.10 or newer" || {
+            echo "expected a version guidance message"; exit 1; }
+          [ "$code" -eq 1 ] || { echo "expected exit 1, got $code"; exit 1; }
+
+  package:
+    name: Package contents are sane
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+      - run: npm ci
+      - run: npm run build
+      - name: Inspect the tarball
+        run: |
+          npm pack --dry-run
+          npm pack --json > pack.json
+          node -e "
+            const [p] = require('./pack.json');
+            const names = p.files.map(f => f.path);
+            const need = ['bin/ghstmail.js', 'dist/cli.js', 'README.md', 'LICENSE'];
+            const missing = need.filter(n => !names.includes(n));
+            if (missing.length) { console.error('missing from tarball:', missing); process.exit(1); }
+            const leaked = names.filter(n => n.startsWith('src/') || n.endsWith('.ts'));
+            if (leaked.length) { console.error('TypeScript sources leaked into the tarball:', leaked); process.exit(1); }
+            console.log('tarball ok:', names.length, 'files,', p.size, 'bytes');
+          "

@@ -1,0 +1,50 @@
+{
+  "name": "ghstmail",
+  "version": "1.0.0",
+  "description": "Disposable email aliases from the command line",
+  "keywords": [
+    "email",
+    "alias",
+    "privacy",
+    "disposable",
+    "temp-mail",
+    "cli",
+    "ghstmail"
+  ],
+  "homepage": "https://ghstmail.space/docs#cli",
+  "bugs": "https://github.com/govindup63/ghstmail-cli/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/govindup63/ghstmail-cli.git"
+  },
+  "license": "MIT",
+  "author": "Govind Pandey",
+  "type": "commonjs",
+  "bin": {
+    "ghstmail": "bin/ghstmail.js"
+  },
+  "main": "dist/cli.js",
+  "types": "dist/cli.d.ts",
+  "files": [
+    "bin",
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.10.0"
+  },
+  "scripts": {
+    "clean": "rm -rf dist",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "smoke": "node bin/ghstmail.js --version && node bin/ghstmail.js --help >/dev/null && node dist/selftest.js",
+    "test": "npm run typecheck && npm run build && npm run smoke",
+    "prepare": "npm run build",
+    "prepublishOnly": "npm run clean && npm run typecheck && npm run build && npm run smoke"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "typescript": "^5.5.0"
+  }
+}

@@ -1,0 +1,69 @@
+name: Release
+
+# Publishing is driven by tags, so the released artifact always corresponds to a
+# commit you can check out: git tag v1.0.1 && git push --tags
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and pack without publishing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  # Required for npm provenance, which attests that this tarball was built by
+  # this workflow from this commit.
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+          registry-url: "https://registry.npmjs.org"
+
+      - run: npm ci
+
+      - name: Verify the tag matches package.json
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          pkg=$(node -p "require('./package.json').version")
+          if [ "$tag" != "$pkg" ]; then
+            echo "tag v$tag does not match package.json version $pkg"
+            exit 1
+          fi
+          echo "releasing $pkg"
+
+      # prepublishOnly already runs clean, typecheck, build and smoke, but
+      # running them here means a failure shows up as its own red step.
+      - run: npm run typecheck
+      - run: npm run build
+      - run: node dist/selftest.js
+
+      - name: Publish to npm
+        if: ${{ github.event_name == 'push' }}
+        run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Pack only (manual dry run)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: npm pack
+
+      - name: Attach the tarball to the GitHub release
+        if: ${{ github.event_name == 'push' }}
+        run: |
+          npm pack
+          gh release create "$GITHUB_REF_NAME" ./*.tgz \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

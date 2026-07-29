@@ -1,0 +1,189 @@
+# ghstmail
+
+Disposable email aliases from the command line. Create an address, put it in a
+signup form, and let mail forward to your real inbox without handing over your
+real address.
+
+This is the CLI for [GhstMail](https://ghstmail.space). Zero runtime
+dependencies: it only uses what ships with Node.
+
+```bash
+npm install -g ghstmail
+ghstmail login
+```
+
+## The one you will actually use
+
+```
+$ ghstmail new github
+github.k7f2q@ghstmail.space
+  copied to clipboard  ·  label: github  ·  never expires
+```
+
+That is the whole point. One command, address on your clipboard, back to the
+signup form.
+
+```bash
+# Throwaway that cleans itself up
+ghstmail new "free trial" --expires 24h
+
+# Did the confirmation email arrive?
+ghstmail check github
+
+# Block a sender across every alias
+ghstmail filter add spam.example.com
+
+# Watch mail land in real time
+ghstmail watch github
+```
+
+## Logging in
+
+`ghstmail login` uses the OAuth 2.0 Device Authorization Grant. It shows a short
+code, you approve it in the dashboard while signed in, and the CLI receives an
+API key. No key is ever typed into your shell, so none ends up in your history.
+
+```
+$ ghstmail login
+
+  Open:  https://ghstmail.space/device
+  Code:  K7FQ-2W9X
+
+  Waiting for approval, expires in 10 minutes...
+```
+
+The key lands in `~/.config/ghstmail/credentials.json` at mode 0600. Revoke it
+any time from the dashboard, or run `ghstmail logout`, which revokes it
+server-side rather than only deleting the local copy.
+
+For CI, set `GHSTMAIL_API_KEY` instead. When that variable is set the config
+file is never read or written, so a pipeline cannot mutate a mounted home
+directory.
+
+## Commands
+
+```
+ghstmail new [label]            create an alias, copy it, print it
+  --expires 7d  --no-copy  -q  --json
+
+ghstmail alias list             --all --active --inactive --label <text> --json
+ghstmail alias get <ref>
+ghstmail alias update <ref>     --label <text> --expires 7d --clear-expiry
+ghstmail alias enable <ref>     also: disable
+ghstmail alias copy <ref>
+ghstmail alias rm <ref>...      --yes
+
+ghstmail filter list
+ghstmail filter add <domain>    --action block|allow --alias <ref>
+ghstmail filter rm <domain|id>
+
+ghstmail check <ref>            did mail arrive, and was it forwarded
+ghstmail watch [ref]            live counter changes  --interval 5s --jsonl
+
+ghstmail login                  --with-key --no-browser
+ghstmail logout                 --local-only
+ghstmail whoami
+ghstmail account
+ghstmail doctor
+ghstmail completion bash|zsh|fish
+```
+
+A `<ref>` is an alias id, its full address, or its label, so
+`ghstmail check github` works without looking anything up.
+
+## Scripting
+
+Data goes to stdout, decoration goes to stderr. So this gives you exactly an
+address, nothing else:
+
+```bash
+EMAIL=$(ghstmail new signup -q)
+```
+
+`--json` emits the API's own object shapes, which means `jq` recipes transfer
+between the CLI and the HTTP API unchanged:
+
+```bash
+ghstmail alias list --json | jq -r '.data[] | select(.active) | .address'
+```
+
+Exit codes are distinct enough to branch on:
+
+| Code | Meaning |
+|------|---------|
+| 0 | success |
+| 2 | usage error |
+| 3 | not authenticated, run `ghstmail login` |
+| 4 | the key lacks a required scope |
+| 5 | not found |
+| 6 | validation error |
+| 8 | rate limited, see the printed retry hint |
+| 9 | server error |
+| 10 | network unreachable |
+| 124 | timed out |
+
+Every POST sends an `Idempotency-Key` automatically, so a retry after a dropped
+connection returns the original alias instead of creating a second one.
+
+## What this cannot do
+
+There is no `inbox`, no `read`, and no way to see a subject or a sender.
+GhstMail does not store the content of your mail, which is the entire design, so
+there is nothing for a command like that to read. `check` and `watch` report
+delivery counters. The mail itself only ever lands in your real inbox.
+
+`ghstmail reply` does not exist for the same reason: replying needs a stored
+message to reply to. Reply from your real inbox instead and it goes out under
+the alias.
+
+## Configuration
+
+| Setting | Precedence |
+|---------|-----------|
+| API key | `--api-key`, then `GHSTMAIL_API_KEY`, then the config file |
+| Profile | `--profile`, then `GHSTMAIL_PROFILE`, then `default` |
+| API URL | `--api-url`, then `GHSTMAIL_API_URL`, then the profile, then production |
+
+Files live in `$XDG_CONFIG_HOME/ghstmail` (or `~/.config/ghstmail`), and
+`%APPDATA%\ghstmail` on Windows.
+
+Run `ghstmail doctor` when something looks wrong. It checks your Node version,
+file permissions, whether the API is reachable, and whether your credential
+still works.
+
+## Development
+
+```bash
+npm install
+npm run typecheck
+npm run build
+npm test          # typecheck + build + offline unit checks
+node bin/ghstmail.js --help
+```
+
+TypeScript compiles from `src/` to `dist/`. `bin/ghstmail.js` is deliberately
+plain JavaScript and never compiled, because it has to parse on old Node in
+order to print a useful message about the version.
+
+### Releasing
+
+CI runs on every push. Publishing is driven by tags:
+
+```bash
+npm version patch        # or minor / major
+git push --follow-tags
+```
+
+The release workflow verifies the tag matches `package.json`, builds, runs the
+checks, and publishes to npm with provenance. It needs an `NPM_TOKEN` secret on
+the repository (an npm automation token).
+
+## Links
+
+- [API reference](https://ghstmail.space/docs)
+- [OpenAPI spec](https://api.ghstmail.space/v1/openapi.json)
+- [Dashboard](https://ghstmail.space/dashboard)
+
+## License
+
+MIT
