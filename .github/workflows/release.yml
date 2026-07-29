@@ -1,35 +1,78 @@
 name: Release
 
-# Publishing is driven by tags, so the released artifact always corresponds to a
-# commit you can check out: git tag v1.0.1 && git push --tags
+# Two ways in, both ending in a published npm version and a GitHub release.
+#
+#   1. Click "Run workflow" here and pick patch/minor/major. The workflow bumps
+#      the version, commits, tags, pushes, publishes, and cuts the release.
+#      Nothing to run locally.
+#
+#   2. Push a tag yourself: npm version patch && git push --follow-tags
+#      The workflow publishes exactly that tag.
+#
+# Note on path 1: a tag pushed with GITHUB_TOKEN does not trigger other
+# workflows, which is why this job publishes inline rather than relying on its
+# own tag push to start a second run. That avoids a double publish.
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
+      bump:
+        description: "Version bump"
+        type: choice
+        options: [patch, minor, major]
+        default: patch
       dry_run:
-        description: "Build and pack without publishing"
+        description: "Build and pack only, do not publish or tag"
         type: boolean
-        default: true
+        default: false
+  push:
+    tags: ["v*"]
 
 permissions:
   contents: write
-  # Required for npm provenance, which attests that this tarball was built by
-  # this workflow from this commit.
+  # Required for npm provenance: it attests this tarball was built by this
+  # workflow, from this commit, without anyone's laptop involved.
   id-token: write
 
+# Never let two releases run at once.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
-  publish:
+  release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
           node-version: "22.x"
           registry-url: "https://registry.npmjs.org"
+          cache: npm
 
       - run: npm ci
+
+      # Everything that could fail runs before anything irreversible happens.
+      - name: Type check
+        run: npm run typecheck
+      - name: Build
+        run: npm run build
+      - name: Offline unit checks
+        run: node dist/selftest.js
+      - name: CLI runs
+        run: |
+          node bin/ghstmail.js --version
+          node bin/ghstmail.js --help > /dev/null
+
+      - name: Bump the version and tag
+        if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          npm version "${{ inputs.bump }}" -m "chore(release): %s"
+          git push --follow-tags origin HEAD
 
       - name: Verify the tag matches package.json
         if: startsWith(github.ref, 'refs/tags/v')
@@ -37,33 +80,57 @@ jobs:
           tag="${GITHUB_REF_NAME#v}"
           pkg=$(node -p "require('./package.json').version")
           if [ "$tag" != "$pkg" ]; then
-            echo "tag v$tag does not match package.json version $pkg"
+            echo "::error::tag v$tag does not match package.json version $pkg"
             exit 1
           fi
-          echo "releasing $pkg"
 
-      # prepublishOnly already runs clean, typecheck, build and smoke, but
-      # running them here means a failure shows up as its own red step.
-      - run: npm run typecheck
-      - run: npm run build
-      - run: node dist/selftest.js
+      - name: Resolve the version being released
+        id: version
+        run: echo "value=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Refuse to republish an existing version
+        if: ${{ !inputs.dry_run }}
+        run: |
+          v="${{ steps.version.outputs.value }}"
+          if npm view "ghstmail@$v" version >/dev/null 2>&1; then
+            echo "::error::ghstmail@$v is already on npm. Bump the version instead."
+            exit 1
+          fi
+          echo "ghstmail@$v is unpublished, proceeding"
 
       - name: Publish to npm
-        if: ${{ github.event_name == 'push' }}
+        if: ${{ !inputs.dry_run }}
         run: npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
-      - name: Pack only (manual dry run)
-        if: ${{ github.event_name == 'workflow_dispatch' }}
-        run: npm pack
+      - name: Pack only
+        if: ${{ inputs.dry_run }}
+        run: npm pack && ls -la ./*.tgz
 
-      - name: Attach the tarball to the GitHub release
-        if: ${{ github.event_name == 'push' }}
+      - name: Create the GitHub release
+        if: ${{ !inputs.dry_run }}
         run: |
+          v="${{ steps.version.outputs.value }}"
           npm pack
-          gh release create "$GITHUB_REF_NAME" ./*.tgz \
-            --title "$GITHUB_REF_NAME" \
-            --generate-notes
+          gh release create "v$v" ./*.tgz \
+            --title "v$v" \
+            --generate-notes \
+            --verify-tag
         env:
           GH_TOKEN: ${{ github.token }}
+
+      - name: Summary
+        if: always()
+        run: |
+          v="${{ steps.version.outputs.value }}"
+          {
+            echo "### ghstmail@$v"
+            echo
+            if [ "${{ inputs.dry_run }}" = "true" ]; then
+              echo "Dry run: built and packed, nothing published."
+            else
+              echo "- npm: https://www.npmjs.com/package/ghstmail/v/$v"
+              echo "- install: \`npm install -g ghstmail\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,20 @@
+version: 2
+updates:
+  # The package has no runtime dependencies, so this is typescript and
+  # @types/node only. Monthly keeps the noise down.
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "chore(deps)"
+
+  # Pinned action majors go stale silently, which is how a release pipeline
+  # breaks months after anyone last looked at it.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "chore(ci)"

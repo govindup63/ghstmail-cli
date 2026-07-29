@@ -165,18 +165,43 @@ TypeScript compiles from `src/` to `dist/`. `bin/ghstmail.js` is deliberately
 plain JavaScript and never compiled, because it has to parse on old Node in
 order to print a useful message about the version.
 
+### CI
+
+Every push and pull request runs, across Node 20.10, 20, 22 and 24:
+
+- type check, build, and the offline unit checks
+- the CLI actually starting, and exiting 3 with no credentials
+- a Node 18 job asserting `bin/ghstmail.js` prints version guidance instead of
+  a stack trace
+- a packaging job asserting the tarball contains `bin/`, `dist/` and the
+  declarations, and no TypeScript sources
+
 ### Releasing
 
-CI runs on every push. Publishing is driven by tags:
+Two ways, both ending in a published version, a git tag, and a GitHub release.
+
+**From the browser.** Actions → Release → Run workflow → pick `patch`, `minor`
+or `major`. It bumps the version, commits, tags, pushes, publishes with
+provenance, and cuts the release. Nothing to run locally. Tick `dry_run` to
+build and pack without publishing.
+
+**From your laptop**, if you prefer:
 
 ```bash
 npm version patch        # or minor / major
 git push --follow-tags
 ```
 
-The release workflow verifies the tag matches `package.json`, builds, runs the
-checks, and publishes to npm with provenance. It needs an `NPM_TOKEN` secret on
-the repository (an npm automation token).
+Either way the workflow refuses to republish a version that already exists on
+npm, and refuses a tag that disagrees with `package.json`.
+
+One-time setup: add an `NPM_TOKEN` repository secret. It needs to be a granular
+access token with read and write on packages and **Bypass 2FA** enabled, or a
+classic Automation token, otherwise npm rejects the publish for want of an OTP.
+
+```bash
+gh secret set NPM_TOKEN --repo govindup63/ghstmail-cli
+```
 
 ## Links
 
